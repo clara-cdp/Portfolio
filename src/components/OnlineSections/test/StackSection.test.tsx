@@ -1,19 +1,26 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StackSection from '../StackSection';
 
 describe('StackSection Component', () => {
+  const intersections = new Map<Element, (isIntersecting: boolean) => void>();
+
   beforeEach(() => {
-    window.IntersectionObserver = vi.fn().mockImplementation(function (callback) {
+    vi.stubGlobal('IntersectionObserver', vi.fn(function (
+      callback: (entries: Pick<IntersectionObserverEntry, 'isIntersecting' | 'target'>[]) => void,
+    ) {
       return {
-        observe: vi.fn().mockImplementation(function (element) {
-          // Immediately simulate entry for test environment rendering
-          callback([{ isIntersecting: true, target: element }]);
-        }),
-        unobserve: vi.fn(),
-        disconnect: vi.fn(),
+        observe: (target: Element) => {
+          intersections.set(target, (isIntersecting) => callback([{ isIntersecting, target }]));
+        },
+        unobserve: (target: Element) => intersections.delete(target),
       };
-    });
+    }));
+  });
+
+  afterEach(() => {
+    intersections.clear();
+    vi.unstubAllGlobals();
   });
 
   it('renders section header tag and operational status indicator', () => {
@@ -48,10 +55,59 @@ describe('StackSection Component', () => {
       expectedCards.map(([title]) => title),
     );
 
+    expect(screen.getAllByRole('list')).toHaveLength(expectedCards.length);
+    for (const [title, technologies] of expectedCards) {
+      const list = screen.getByRole('list', { name: title });
+      expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(technologies);
+    }
+  });
+
+  it('keeps the approved mobile chips in their labelled groups', () => {
+    render(<StackSection />);
+
+    const expectedMobileChips = [
+      ['React', 'TypeScript', 'Tailwind CSS'],
+      ['PHP', 'Laravel', 'Node.js', 'REST APIs'],
+      ['MySQL', 'PostgreSQL', 'SQLite'],
+      ['Vitest', 'Pest', 'PHPUnit'],
+      ['Git', 'GitHub', 'Docker', 'CI/CD'],
+      ['Figma', 'Adobe Creative Cloud'],
+      ['OpenAI Codex', 'Claude', 'Cursor'],
+      ['Go', 'Java', 'Python'],
+    ];
+
     const lists = screen.getAllByRole('list');
-    expect(lists.map((list) => within(list).getAllByRole('listitem').map((item) => item.textContent))).toEqual(
-      expectedCards.map(([, technologies]) => technologies),
+    const mobileChips = lists.map((list) =>
+      within(list).getAllByRole('listitem').filter((chip) => {
+        // JSDOM does not apply the viewport-specific Tailwind rules.
+        if (!chip.classList.contains('hidden')) return true;
+        expect(chip).toHaveClass('md:inline-flex');
+        return false;
+      }).map((chip) => chip.textContent),
     );
+
+    expect(mobileChips).toEqual(expectedMobileChips);
+    for (const heading of screen.getAllByRole('heading', { level: 3 })) {
+      expect(heading).toHaveClass('max-md:sr-only');
+    }
+  });
+
+  it('staggers the chip reveal and resets it when a card leaves view', () => {
+    render(<StackSection />);
+
+    const list = screen.getByRole('list', { name: 'FRONTEND' });
+    const card = list.closest('[data-in-view]')!;
+    const setIntersection = intersections.get(card)!;
+    const [react, typescript] = within(list).getAllByRole('listitem');
+
+    expect(react.style.animationDelay).toBe('0ms');
+    expect(typescript.style.animationDelay).toBe('45ms');
+    expect(card).toHaveAttribute('data-in-view', 'false');
+
+    for (const isIntersecting of [true, false, true]) {
+      act(() => setIntersection(isIntersecting));
+      expect(card).toHaveAttribute('data-in-view', String(isIntersecting));
+    }
   });
 
   it('renders a glowing teal dot before the section title number', () => {
