@@ -1,4 +1,4 @@
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import StackSection from '../StackSection';
 
@@ -23,70 +23,35 @@ describe('StackSection Component', () => {
     expect(screen.getByText(/All Systems Operational/i)).toBeInTheDocument();
   });
 
-  it('renders all terminal HUD filter buttons', () => {
+  it('renders the stack without category filters', () => {
     render(<StackSection />);
 
-    expect(screen.getByRole('button', { name: /\[ ALL SYSTEMS \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ CODE & DEV \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ INFRA & DATA \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ DESIGN & MEDIA \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ AI & EXTRAS \]/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('renders key stack cards and technology items by default', () => {
+  it('renders the eight cards in order with their technology lists', () => {
     render(<StackSection />);
 
-    // Check card titles
-    expect(screen.getByText('FRONTEND')).toBeInTheDocument();
-    expect(screen.getByText('BACKEND')).toBeInTheDocument();
-    expect(screen.getByText('DATABASES')).toBeInTheDocument();
-    expect(screen.getByText('TESTING')).toBeInTheDocument();
-    expect(screen.getByText('DESIGN')).toBeInTheDocument();
-    expect(screen.getByText('EXTRAS')).toBeInTheDocument();
+    const expectedCards = [
+      ['FRONTEND', ['React', 'TypeScript', 'JavaScript', 'HTML & CSS', 'Tailwind CSS']],
+      ['BACKEND & APIS', ['PHP', 'Laravel', 'Node.js', 'Express.js', 'REST APIs', 'MVC']],
+      ['DATABASES', ['MySQL', 'PostgreSQL', 'SQLite', 'MongoDB']],
+      ['TESTING & QUALITY', ['Vitest', 'Pest', 'PHPUnit', 'Playwright', 'ESLint']],
+      ['DEVOPS & TOOLING', ['Git', 'GitHub', 'Docker', 'CI/CD', 'Render', 'Azure (Fundamentals)']],
+      ['DESIGN & UX', ['Figma', 'Adobe Creative Cloud', 'Design Systems', 'Prototyping']],
+      ['AI-Assisted Development', ['OpenAI Codex', 'Claude', 'Cursor', 'LLM Integration']],
+      ['Also Exploring', ['Go', 'Java', 'Python']],
+    ] as const;
 
-    // Check technology items
-    expect(screen.getByText('React')).toBeInTheDocument();
-    expect(screen.getByText('TypeScript')).toBeInTheDocument();
-    expect(screen.getByText('PHP')).toBeInTheDocument();
-    expect(screen.getByText('Laravel')).toBeInTheDocument();
-    expect(screen.getByText('Vitest')).toBeInTheDocument();
-    expect(screen.getByText('Figma')).toBeInTheDocument();
-  });
+    const headings = screen.getAllByRole('heading', { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(
+      expectedCards.map(([title]) => title),
+    );
 
-  it('filters cards dynamically when a filter button is clicked', () => {
-    render(<StackSection />);
-
-    // Click CODE & DEV filter
-    const codeDevBtn = screen.getByRole('button', { name: /\[ CODE & DEV \]/i });
-    act(() => {
-      codeDevBtn.click();
-    });
-
-    // Frontend and Backend cards should remain visible
-    expect(screen.getByText('FRONTEND')).toBeInTheDocument();
-    expect(screen.getByText('BACKEND')).toBeInTheDocument();
-
-    // Design card should be hidden
-    expect(screen.queryByText('DESIGN')).not.toBeInTheDocument();
-
-    // Click DESIGN & MEDIA filter
-    const designMediaBtn = screen.getByRole('button', { name: /\[ DESIGN & MEDIA \]/i });
-    act(() => {
-      designMediaBtn.click();
-    });
-
-    // Design card should be visible now, Frontend hidden
-    expect(screen.getByText('DESIGN')).toBeInTheDocument();
-    expect(screen.queryByText('FRONTEND')).not.toBeInTheDocument();
-
-    // Click ALL SYSTEMS filter to restore all cards
-    const allSystemsBtn = screen.getByRole('button', { name: /\[ ALL SYSTEMS \]/i });
-    act(() => {
-      allSystemsBtn.click();
-    });
-
-    expect(screen.getByText('FRONTEND')).toBeInTheDocument();
-    expect(screen.getByText('DESIGN')).toBeInTheDocument();
+    const lists = screen.getAllByRole('list');
+    expect(lists.map((list) => within(list).getAllByRole('listitem').map((item) => item.textContent))).toEqual(
+      expectedCards.map(([, technologies]) => technologies),
+    );
   });
 
   it('renders a glowing teal dot before the section title number', () => {
