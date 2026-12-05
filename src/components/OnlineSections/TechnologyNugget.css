@@ -1,0 +1,18 @@
+@keyframes stack-nugget-in {
+  0% {
+    opacity: 0;
+    transform: translate(-12px, 8px) scale(0.88);
+  }
+
+  55% {
+    opacity: 1;
+    transform: translate(2px, -2px) scale(1.05);
+    box-shadow: 0 0 14px color-mix(in srgb, currentColor 45%, transparent);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+    box-shadow: none;
+  }
+}

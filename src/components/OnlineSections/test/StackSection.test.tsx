@@ -1,19 +1,26 @@
-import { render, screen, act } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StackSection from '../StackSection';
 
 describe('StackSection Component', () => {
+  const intersections = new Map<Element, (isIntersecting: boolean) => void>();
+
   beforeEach(() => {
-    window.IntersectionObserver = vi.fn().mockImplementation(function (callback) {
+    vi.stubGlobal('IntersectionObserver', vi.fn(function (
+      callback: (entries: Pick<IntersectionObserverEntry, 'isIntersecting' | 'target'>[]) => void,
+    ) {
       return {
-        observe: vi.fn().mockImplementation(function (element) {
-          // Immediately simulate entry for test environment rendering
-          callback([{ isIntersecting: true, target: element }]);
-        }),
-        unobserve: vi.fn(),
-        disconnect: vi.fn(),
+        observe: (target: Element) => {
+          intersections.set(target, (isIntersecting) => callback([{ isIntersecting, target }]));
+        },
+        unobserve: (target: Element) => intersections.delete(target),
       };
-    });
+    }));
+  });
+
+  afterEach(() => {
+    intersections.clear();
+    vi.unstubAllGlobals();
   });
 
   it('renders section header tag and operational status indicator', () => {
@@ -23,70 +30,84 @@ describe('StackSection Component', () => {
     expect(screen.getByText(/All Systems Operational/i)).toBeInTheDocument();
   });
 
-  it('renders all terminal HUD filter buttons', () => {
+  it('renders the stack without category filters', () => {
     render(<StackSection />);
 
-    expect(screen.getByRole('button', { name: /\[ ALL SYSTEMS \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ CODE & DEV \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ INFRA & DATA \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ DESIGN & MEDIA \]/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\[ AI & EXTRAS \]/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('renders key stack cards and technology items by default', () => {
+  it('renders the eight cards in order with their technology lists', () => {
     render(<StackSection />);
 
-    // Check card titles
-    expect(screen.getByText('FRONTEND')).toBeInTheDocument();
-    expect(screen.getByText('BACKEND')).toBeInTheDocument();
-    expect(screen.getByText('DATABASES')).toBeInTheDocument();
-    expect(screen.getByText('TESTING')).toBeInTheDocument();
-    expect(screen.getByText('DESIGN')).toBeInTheDocument();
-    expect(screen.getByText('EXTRAS')).toBeInTheDocument();
+    const expectedCards = [
+      ['FRONTEND', ['React', 'TypeScript', 'JavaScript', 'HTML & CSS', 'Tailwind CSS']],
+      ['BACKEND & APIS', ['PHP', 'Laravel', 'Node.js', 'Express.js', 'REST APIs', 'MVC']],
+      ['DATABASES', ['MySQL', 'PostgreSQL', 'SQLite', 'MongoDB']],
+      ['TESTING & QUALITY', ['Vitest', 'Pest', 'PHPUnit', 'Playwright', 'ESLint']],
+      ['DEVOPS & TOOLING', ['Git', 'GitHub', 'Docker', 'CI/CD', 'Render', 'Azure (Fundamentals)']],
+      ['DESIGN & UX', ['Figma', 'Adobe Creative Cloud', 'Design Systems', 'Prototyping']],
+      ['AI-Assisted Development', ['OpenAI Codex', 'Claude', 'Cursor', 'LLM Integration']],
+      ['Also Exploring', ['Go', 'Java', 'Python']],
+    ] as const;
 
-    // Check technology items
-    expect(screen.getByText('React')).toBeInTheDocument();
-    expect(screen.getByText('TypeScript')).toBeInTheDocument();
-    expect(screen.getByText('PHP')).toBeInTheDocument();
-    expect(screen.getByText('Laravel')).toBeInTheDocument();
-    expect(screen.getByText('Vitest')).toBeInTheDocument();
-    expect(screen.getByText('Figma')).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(
+      expectedCards.map(([title]) => title),
+    );
+
+    expect(screen.getAllByRole('list')).toHaveLength(expectedCards.length);
+    for (const [title, technologies] of expectedCards) {
+      const list = screen.getByRole('list', { name: title });
+      expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(technologies);
+    }
   });
 
-  it('filters cards dynamically when a filter button is clicked', () => {
+  it('keeps the approved mobile chips in their labelled groups', () => {
     render(<StackSection />);
 
-    // Click CODE & DEV filter
-    const codeDevBtn = screen.getByRole('button', { name: /\[ CODE & DEV \]/i });
-    act(() => {
-      codeDevBtn.click();
-    });
+    const expectedMobileChips = [
+      ['React', 'TypeScript', 'Tailwind CSS'],
+      ['PHP', 'Laravel', 'Node.js', 'REST APIs'],
+      ['MySQL', 'PostgreSQL', 'SQLite'],
+      ['Vitest', 'Pest', 'PHPUnit'],
+      ['Git', 'GitHub', 'Docker', 'CI/CD'],
+      ['Figma', 'Adobe Creative Cloud'],
+      ['OpenAI Codex', 'Claude', 'Cursor'],
+      ['Go', 'Java', 'Python'],
+    ];
 
-    // Frontend and Backend cards should remain visible
-    expect(screen.getByText('FRONTEND')).toBeInTheDocument();
-    expect(screen.getByText('BACKEND')).toBeInTheDocument();
+    const lists = screen.getAllByRole('list');
+    const mobileChips = lists.map((list) =>
+      within(list).getAllByRole('listitem').filter((chip) => {
+        // JSDOM does not apply the viewport-specific Tailwind rules.
+        if (!chip.classList.contains('hidden')) return true;
+        expect(chip).toHaveClass('md:inline-flex');
+        return false;
+      }).map((chip) => chip.textContent),
+    );
 
-    // Design card should be hidden
-    expect(screen.queryByText('DESIGN')).not.toBeInTheDocument();
+    expect(mobileChips).toEqual(expectedMobileChips);
+    for (const heading of screen.getAllByRole('heading', { level: 3 })) {
+      expect(heading).toHaveClass('max-md:sr-only');
+    }
+  });
 
-    // Click DESIGN & MEDIA filter
-    const designMediaBtn = screen.getByRole('button', { name: /\[ DESIGN & MEDIA \]/i });
-    act(() => {
-      designMediaBtn.click();
-    });
+  it('staggers the chip reveal and resets it when a card leaves view', () => {
+    render(<StackSection />);
 
-    // Design card should be visible now, Frontend hidden
-    expect(screen.getByText('DESIGN')).toBeInTheDocument();
-    expect(screen.queryByText('FRONTEND')).not.toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'FRONTEND' });
+    const card = list.closest('[data-in-view]')!;
+    const setIntersection = intersections.get(card)!;
+    const [react, typescript] = within(list).getAllByRole('listitem');
 
-    // Click ALL SYSTEMS filter to restore all cards
-    const allSystemsBtn = screen.getByRole('button', { name: /\[ ALL SYSTEMS \]/i });
-    act(() => {
-      allSystemsBtn.click();
-    });
+    expect(react.style.animationDelay).toBe('0ms');
+    expect(typescript.style.animationDelay).toBe('45ms');
+    expect(card).toHaveAttribute('data-in-view', 'false');
 
-    expect(screen.getByText('FRONTEND')).toBeInTheDocument();
-    expect(screen.getByText('DESIGN')).toBeInTheDocument();
+    for (const isIntersecting of [true, false, true]) {
+      act(() => setIntersection(isIntersecting));
+      expect(card).toHaveAttribute('data-in-view', String(isIntersecting));
+    }
   });
 
   it('renders a glowing teal dot before the section title number', () => {
